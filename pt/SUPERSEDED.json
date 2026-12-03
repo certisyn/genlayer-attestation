@@ -1,0 +1,24 @@
+{
+  "spec": "certisyn.pt.superseded.v1",
+  "catalogue": {
+    "address": "https://raw.githubusercontent.com/certisyn/genlayer-attestation/main/pt/checkpoint.json",
+    "scheme_version": 3,
+    "root_sha256": "5c545d4f0ba7dcd4e95c0814e9906e98dfc427d4dcc5db2f918357f3ee132403",
+    "canonical_digest": "4190ae570fd4fc6b1a257fc888a61cb17cf3ca048db2dec37e1263965c37d37f",
+    "attested": "cs-4, 5 of 5 AGREE, tx 0x24fffc59a22a0493f6e9279e66c5828e8ee1d6506d32fd747680c806061ed604"
+  },
+  "superseded_by": {
+    "address": "https://raw.githubusercontent.com/certisyn/genlayer-attestation/main/pt/v4/checkpoint.json",
+    "scheme_version": 4,
+    "root_sha256": "2d4d2a9be5360153c0d1ff29032d007f2d60040fec350ffd373eb398c456b460",
+    "canonical_digest": "c4cb1c1742f8f253d2731093c1cf0fe72dec3a11df94e906b4f27e308f9460f9",
+    "drand_round": 34484281,
+    "bitcoin_committed_tip": "00000000000000000000171d0b0aefd090fca920b9a6880471f5a0c18b317820",
+    "bitcoin_first_block": "000000000000000000006a16625e9520c986ef0457054da33c4df50ca71becdc",
+    "selection_seed": "bb6502cb3855cc22eac75a1456558cf86419cb181574e384d78be8455bb912f1"
+  },
+  "superseded_at": "2026-12-03",
+  "reason": "The scheme 3 selection seed was sha256(drand_randomness || nist_output || case_list_root). The drand round was read without its BLS check, and the NIST Beacon 2.0 pulse was read from the HTTP response with its signature never verified; the pulse signature does not verify against the published certificate. The seed therefore rested on two unverified HTTP responses. Scheme 4 builds the seed only from verified legs: a drand quicknet round BLS-verified under the pinned group key, and Bitcoin proof of work, the first block mined on a tip committed at registration, verified from its headers. The scheme 3 catalogue, its verdicts and its attestation are unchanged and remain published; its beacon-drawn trial is superseded.",
+  "verify": "node apps/core/scripts/pt/pt-verify.mjs --base https://raw.githubusercontent.com/certisyn/genlayer-attestation/main/pt/v4",
+  "record": "docs/architecture/as-built/CS-ASBUILT-proficiency-testing-2026-09-17.md, correction of 2026-12-03"
+}
