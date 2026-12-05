@@ -1,0 +1,149 @@
+{
+  "checkpoint": {
+    "origin": "certisyn.com/pt/orbital",
+    "scheme_version": 4,
+    "tree_size": 3003,
+    "root_sha256": "2d4d2a9be5360153c0d1ff29032d007f2d60040fec350ffd373eb398c456b460",
+    "timestamp": "2026-12-03T00:08:40.771Z",
+    "case_list_root": "929baa592c4419b5e2a152e218605a181b45d136f23ef438dac0cfc59b9fdbde",
+    "catalogue_size": 2940,
+    "detection": {
+      "position_step": {
+        "unit": "m",
+        "detection_floor": 30000,
+        "highest_missed": 10000,
+        "ladder_reaches_below_floor": true,
+        "rate": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0.2833333333333333,
+          0.7666666666666667,
+          0.9166666666666666,
+          0.9833333333333333,
+          1,
+          1
+        ]
+      },
+      "position_drift": {
+        "unit": "m",
+        "detection_floor": 30000,
+        "highest_missed": 10000,
+        "ladder_reaches_below_floor": true,
+        "rate": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0.2,
+          0.6666666666666666,
+          0.85,
+          0.9833333333333333,
+          1,
+          1
+        ]
+      },
+      "velocity_step": {
+        "unit": "m/s",
+        "detection_floor": 30,
+        "highest_missed": 10,
+        "ladder_reaches_below_floor": true,
+        "rate": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0.21666666666666667,
+          0.8333333333333334,
+          0.8166666666666667,
+          0.9666666666666667,
+          1,
+          1
+        ]
+      },
+      "time_skew": {
+        "unit": "s",
+        "detection_floor": 10,
+        "highest_missed": 5,
+        "ladder_reaches_below_floor": true,
+        "rate": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          1,
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    "floor_test": true,
+    "specificity": {
+      "clean": 60,
+      "false_flags": 0,
+      "rate": 1,
+      "ci95": [
+        0.93982814785791,
+        0.9999999999999998
+      ]
+    },
+    "trial": {
+      "drand_round": 34484281,
+      "bitcoin_tip": "00000000000000000000171d0b0aefd090fca920b9a6880471f5a0c18b317820",
+      "n": 60,
+      "tp": 19,
+      "fn": 26,
+      "tn": 15,
+      "fp": 0,
+      "sensitivity": 0.4222222222222222,
+      "specificity": 1,
+      "composition": {
+        "position_drift@300000m": 2,
+        "velocity_step@0.001m/s": 3,
+        "position_drift@100m": 2,
+        "clean": 15,
+        "time_skew@60s": 1,
+        "position_step@300m": 2,
+        "velocity_step@0.003m/s": 1,
+        "position_drift@3000m": 3,
+        "velocity_step@300m/s": 2,
+        "position_step@10m": 1,
+        "velocity_step@100m/s": 2,
+        "position_step@30m": 2,
+        "time_skew@0.5s": 2,
+        "position_step@30000m": 1,
+        "velocity_step@30m/s": 2,
+        "position_step@1000m": 1,
+        "time_skew@1s": 2,
+        "velocity_step@0.1m/s": 2,
+        "position_step@1m": 1,
+        "velocity_step@1m/s": 1,
+        "position_step@100000m": 2,
+        "velocity_step@0.3m/s": 1,
+        "position_step@3000m": 2,
+        "position_step@10000m": 1,
+        "position_drift@10000m": 1,
+        "position_drift@100000m": 1,
+        "velocity_step@3m/s": 1,
+        "velocity_step@10m/s": 1,
+        "velocity_step@0.03m/s": 1,
+        "position_drift@1000m": 1
+      }
+    },
+    "canon_alg": "sorted-keys-utf8-no-ws"
+  },
+  "signature": "BQJ3Ev6WZfrTDEIiu2CAet9ZdxZfXeqvVP89H1Xy/6466y/xZGf+wYJR+IDWeV6kIcWlnsovGWs240ZgS63eAw==",
+  "public_key_spki_b64": "MCowBQYDK2VwAyEAYJDFylyJVocrX8RZZJDrwv/2mWCmPTWQbV5PsxI3ye4="
+}

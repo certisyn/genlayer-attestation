@@ -306,6 +306,15 @@ sit below the register's resolution. **That number is a property of the ladder a
 register, and it is published beside the floors rather than instead of them.** A scheme reporting
 only a headline sensitivity is reporting where it chose to sample.
 
+### Version 4: the seed drawn from two verified public sources (3 December 2026)
+
+The catalogue above (v3) drew its sample from drand and a NIST beacon pulse. The NIST pulse was read but its
+signature was not verified, so v3's seed rests on one verified source and one unverified one. Version 4 re-runs the
+same catalogue with the seed drawn from a BLS-verified drand round (34484281) and a proof-of-work-verified Bitcoin
+block, the two legs the public sample draw uses. Seed `bb6502cb3855cc22eac75a1456558cf86419cb181574e384d78be8455bb912f1`.
+Every rung's detection rate, floor and specificity is identical to v3. The v4 files are in `pt/v4/`; v3 stays
+exactly as published, and `pt/SUPERSEDED.json` states why it is superseded.
+
 ### Check it yourself
 
 No install, no dependencies, no permission from Certisyn:
