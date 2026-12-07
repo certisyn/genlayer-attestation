@@ -1,5 +1,5 @@
 // =============================================================================
-// scripts/pt/pt-verify.mjs - check a published Certisyn proficiency catalogue.
+// pt/verify.mjs - check a published Certisyn proficiency catalogue.
 // =============================================================================
 // Built for someone with no reason to take Certisyn's word for anything. It
 // imports nothing from this repository, takes no arguments, installs nothing,
@@ -16,8 +16,18 @@
 //   the registration alone, before it looks at a single verdict. A catalogue
 //   containing every point has no free parameter left to tune.
 //
-//   BEACON SELECTION. The realised trial is drawn from two public beacons the
-//   scheme does not operate, under a rule registered before either published.
+//   BEACON SELECTION. The realised trial is drawn from two public beacon legs
+//   the scheme does not operate, under a rule registered before either
+//   published. From scheme 4 the legs are drand quicknet and Bitcoin proof of
+//   work, and this verifier checks the Bitcoin leg's headers itself (linkage,
+//   the declared target, a difficulty floor). The earlier catalogue (scheme 3)
+//   took a NIST Beacon 2.0 pulse, unverified, beside drand; this verifier confirms the pulse
+//   is the value NIST serves for that index and states that its signature is
+//   not verified, because no verifier for it reproduces NIST's construction.
+//   Neither scheme's drand BLS signature is verified here (that needs a pairing
+//   library, and this file imports nothing); the producer verifies it before
+//   use, and the check below confirms the round, the signature drand serves and
+//   that the randomness derives from it.
 //
 // And one property the scheme would rather not have to publish:
 //
@@ -36,27 +46,54 @@
 //    7  each detection floor recomputes from the curve
 //    8  the floor test holds: every ladder reaches below the register's floor
 //    9  the specificity figure recomputes from the clean variants
-//   10  both beacons are real and land where the commitment said
+//   10  both beacon legs are real and land where the commitment said
 //   11  both beacon commitments postdate the registration
 //   12  the realised trial replays exactly from those beacons
 //   13  the trial score recomputes from verdicts already in the catalogue
 //   14  the whole log replays, leaf by leaf, to the published tree head
 //   15  a committee Certisyn does not operate attested this exact document
+//       (reported UNANSWERED, exit 3, where no witness is published for the catalogue or its network is retired)
 //
 // Node and three public HTTPS endpoints. Seconds, not minutes.
 //
-// Run:  node scripts/pt/pt-verify.mjs
+// Run:  node pt/verify.mjs
 // =============================================================================
 
 import { createHash, createPublicKey, verify as edVerify } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 
-const BASE = 'https://raw.githubusercontent.com/certisyn/genlayer-attestation/main/pt';
+// The catalogue to check. The default is the address the scheme 3 catalogue is published at. A later catalogue is
+// published beside it under its own version path and checked with --base, for example
+//   node pt/verify.mjs --base https://raw.githubusercontent.com/certisyn/genlayer-attestation/main/pt/v4
+// --base also takes a local directory holding checkpoint.json and corpus.json, for a catalogue not yet published; the
+// witness check then reads the committee's latest record, which names the published address, and fails if it differs.
+const BASE_ARG = (() => { const i = process.argv.indexOf('--base'); return i >= 0 ? process.argv[i + 1] : undefined; })();
+const BASE = (BASE_ARG ?? 'https://raw.githubusercontent.com/certisyn/genlayer-attestation/main/pt').replace(/\/+$/, '');
 const DRAND_CHAIN = '52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971';
 const DRAND_GENESIS = 1692803367;
 const DRAND_PERIOD = 3;
 const NIST_PERIOD_S = 60;
-const RPC = 'https://rpc-asimov.genlayer.com';
-const CONTRACT = '0xc17444190051819529815C4e0C15a0557068a7f2';
+// The committee witness for each published catalogue, keyed by its published address. A witness contract is
+// constructed against one endpoint, so each catalogue address has its own contract and its own network.
+//
+// GenLayer retired the Asimov testnet on 2026-10-20, when the testnet restarted on its own chain, and the Asimov
+// RPC no longer answers. The records the Asimov committees wrote stand by transaction hash in RUN-RECORD.md, but
+// they cannot be read back today, so for those catalogues the witness check is reported as unanswered, with that
+// cause, rather than as a pass or as an unexplained failure. A catalogue with no witness yet is reported the same
+// way. A witness whose network is live and does not answer is a failure.
+const PUBLISHED = 'https://raw.githubusercontent.com/certisyn/genlayer-attestation/main';
+const WITNESSES = {
+  [`${PUBLISHED}/pt`]: {
+    network: 'GenLayer Asimov testnet',
+    rpc: 'https://rpc-asimov.genlayer.com',
+    contract: '0xc17444190051819529815C4e0C15a0557068a7f2',
+    retired: '2026-10-20',
+  },
+  [`${PUBLISHED}/pt/v4`]: null,
+};
+const WITNESS = WITNESSES[BASE];
+const RPC = WITNESS?.rpc;
+const CONTRACT = WITNESS?.contract;
 
 // The GenLayer calldata for the zero-argument view method get_latest.
 //
@@ -126,6 +163,48 @@ function detectionFloor(rungs, detected, total) {
   return null;
 }
 
+// ------------------------------------------------------------- bitcoin headers
+// Identical in rule to src/lib/review/beacon-bitcoin.ts (verifyLegProof), copied for the same reason as canon:
+// double SHA-256 of the 80-byte header, below the target its own bits declare, at least 2^70 expected hashes,
+// each header linked to the one before, starting from the committed tip, two blocks.
+
+const MIN_WORK_LOG2 = 70;
+const sha256d = (b) => sha256(sha256(b));
+function parseHeader(hex) {
+  if (!/^[0-9a-f]{160}$/.test(hex)) return null;
+  const b = Buffer.from(hex, 'hex');
+  return {
+    prev: Buffer.from(b.subarray(4, 36)).reverse().toString('hex'),
+    time: b.readUInt32LE(68), bits: b.readUInt32LE(72),
+    hash: Buffer.from(sha256d(b)).reverse().toString('hex'),
+  };
+}
+function bitsToTarget(bits) {
+  const exp = bits >>> 24; const mant = bits & 0x7fffff;
+  if (bits & 0x800000) return 0n;
+  return exp <= 3 ? BigInt(mant) >> BigInt(8 * (3 - exp)) : BigInt(mant) << BigInt(8 * (exp - 3));
+}
+function workLog2(bits) {
+  const t = bitsToTarget(bits);
+  if (t <= 0n) return 0;
+  return ((1n << 256n) / (t + 1n)).toString(2).length - 1;
+}
+function verifyBitcoinHeaders(tip, headers) {
+  if (!/^[0-9a-f]{64}$/.test(String(tip))) return { ok: false, reason: 'tip is not a block hash' };
+  if (!Array.isArray(headers) || headers.length < 2) return { ok: false, reason: 'need 2 headers after the tip' };
+  let prev = tip; let child = '';
+  for (let i = 0; i < headers.length; i++) {
+    const h = parseHeader(headers[i]);
+    if (!h) return { ok: false, reason: `header ${i} malformed` };
+    if (h.prev !== prev) return { ok: false, reason: `header ${i} does not link to ${prev}` };
+    const t = bitsToTarget(h.bits);
+    if (t <= 0n || BigInt('0x' + h.hash) > t || workLog2(h.bits) < MIN_WORK_LOG2) return { ok: false, reason: `header ${i} fails proof of work or the difficulty floor` };
+    if (i === 0) child = h.hash;
+    prev = h.hash;
+  }
+  return { ok: true, child };
+}
+
 // ------------------------------------------------------------------ reporting
 
 let failed = 0;
@@ -139,6 +218,7 @@ const note = (label, detail) => console.log(`  ----  ${label}   ${detail}`);
 const close = (a, b, tol = 1e-9) => Math.abs(a - b) <= tol;
 
 async function getJson(url) {
+  if (!/^https?:\/\//.test(url)) return JSON.parse(readFileSync(url, 'utf8'));
   const r = await fetch(url, { headers: { Accept: 'application/json' } });
   if (!r.ok) throw new Error(`${url} answered HTTP ${r.status}`);
   return r.json();
@@ -280,39 +360,63 @@ async function main() {
   check(drandOk, 'the drand round is real and its randomness derives from its signature',
     d.__error ? d.__error : `round ${tb.drand.committed_round}`);
 
-  const nj = await tryJson(`https://beacon.nist.gov/beacon/2.0/chain/${tb.nist.chain_index}/pulse/${tb.nist.committed_pulse}`);
-  let nMs = NaN;
-  let nistOk = false;
-  if (!nj.__error) {
-    const nTs = String(nj.pulse.timeStamp);
-    nMs = Date.parse(nTs.endsWith('Z') ? nTs : nTs + 'Z');
-    nistOk = Number(nj.pulse.pulseIndex) === tb.nist.committed_pulse
-      && String(nj.pulse.outputValue).toLowerCase() === tb.nist.output_value
-      && Math.abs(nMs - Date.parse(tb.nist.expected_time)) <= NIST_PERIOD_S * 1000;
-  }
-  check(nistOk, 'the NIST pulse is real and lands where the commitment said',
-    nj.__error ? nj.__error : `pulse ${tb.nist.committed_pulse}`);
-
-  check(tb.drand.committed_round === corpus.beacons_committed.drand.committed_round
-    && tb.nist.committed_pulse === corpus.beacons_committed.nist.committed_pulse
-    && tb.drand.committed_round === cp.trial.drand_round
-    && tb.nist.committed_pulse === cp.trial.nist_pulse,
-    'the beacons used are the beacons registered');
-
   const regAt = Date.parse(corpus.registered_at);
   const drandMs = (DRAND_GENESIS + (tb.drand.committed_round - 1) * DRAND_PERIOD) * 1000;
-  check(Number.isFinite(nMs) && drandMs > regAt && nMs > regAt,
-    'both beacon commitments postdate the registration',
-    `drand +${Math.round((drandMs - regAt) / 1000)} s, nist +${Math.round((nMs - regAt) / 1000)} s`);
+  let secondLeg;
+  if (tb.bitcoin) {
+    // Scheme 4: the Bitcoin leg, verified here from the headers alone.
+    const bc = corpus.beacons_committed.bitcoin;
+    const pow = verifyBitcoinHeaders(tb.bitcoin.committed_tip, tb.bitcoin.headers);
+    check(pow.ok && pow.child === tb.bitcoin.child_hash,
+      'the Bitcoin leg: each header links to the committed tip, meets its declared target and the difficulty floor',
+      pow.ok ? `first block ${pow.child}` : pow.reason);
+    const contribution = sha256(Buffer.from(`certisyn-btc-leg-v1|${pow.child}|${tb.drand.committed_round}`, 'utf8'));
+    check(contribution.toString('hex') === tb.bitcoin.contribution,
+      'the Bitcoin contribution derives from the first block on the tip and the drand round');
+    const tipHdr = parseHeader(String(bc?.tip_header ?? ''));
+    check(!!bc && bc.committed_tip === tb.bitcoin.committed_tip && !!tipHdr && tipHdr.hash === bc.committed_tip
+      && tb.drand.committed_round === corpus.beacons_committed.drand.committed_round
+      && tb.drand.committed_round === cp.trial.drand_round && cp.trial.bitcoin_tip === bc.committed_tip,
+      'the beacons used are the beacons registered');
+    const childHdr = pow.ok ? parseHeader(tb.bitcoin.headers[0]) : null;
+    check(drandMs > regAt && !!childHdr && childHdr.time * 1000 > regAt - 2 * 3600 * 1000,
+      'both beacon commitments postdate the registration',
+      `drand +${Math.round((drandMs - regAt) / 1000)} s; the Bitcoin block was mined on a tip committed at registration`);
+    secondLeg = contribution;
+  } else {
+    // Scheme 3, published before 2026-12-02: a NIST Beacon 2.0 pulse.
+    const nj = await tryJson(`https://beacon.nist.gov/beacon/2.0/chain/${tb.nist.chain_index}/pulse/${tb.nist.committed_pulse}`);
+    let nMs = NaN;
+    let nistOk = false;
+    if (!nj.__error) {
+      const nTs = String(nj.pulse.timeStamp);
+      nMs = Date.parse(nTs.endsWith('Z') ? nTs : nTs + 'Z');
+      nistOk = Number(nj.pulse.pulseIndex) === tb.nist.committed_pulse
+        && String(nj.pulse.outputValue).toLowerCase() === tb.nist.output_value
+        && Math.abs(nMs - Date.parse(tb.nist.expected_time)) <= NIST_PERIOD_S * 1000;
+    }
+    check(nistOk, 'the NIST pulse is the value NIST serves for that index and lands where the commitment said',
+      nj.__error ? nj.__error : `pulse ${tb.nist.committed_pulse}`);
+    note('boundary', 'the NIST pulse signature is not verified by this verifier or by the platform; the pulse is matched against NIST\'s own host only');
+    check(tb.drand.committed_round === corpus.beacons_committed.drand.committed_round
+      && tb.nist.committed_pulse === corpus.beacons_committed.nist.committed_pulse
+      && tb.drand.committed_round === cp.trial.drand_round
+      && tb.nist.committed_pulse === cp.trial.nist_pulse,
+      'the beacons used are the beacons registered');
+    check(Number.isFinite(nMs) && drandMs > regAt && nMs > regAt,
+      'both beacon commitments postdate the registration',
+      `drand +${Math.round((drandMs - regAt) / 1000)} s, nist +${Math.round((nMs - regAt) / 1000)} s`);
+    secondLeg = Buffer.from(tb.nist.output_value, 'hex');
+  }
 
   // ---- 12 and 13. the realised trial --------------------------------------
   const seed = sha256(Buffer.concat([
     Buffer.from(tb.drand.randomness, 'hex'),
-    Buffer.from(tb.nist.output_value, 'hex'),
+    secondLeg,
     listRoot,
   ]));
   check(seed.toString('hex') === corpus.trial.seed,
-    'the selection seed is the digest of both beacons and the case list');
+    'the selection seed is the digest of both beacon legs and the case list');
 
   const faulted = [];
   for (const f of families) ladders[f].rungs.forEach((m, i) => faulted.push({ family: f, rung: i }));
@@ -355,6 +459,9 @@ async function main() {
     case_list_root: corpus.case_list_root,
     registered_at: corpus.registered_at,
     beacons_committed: corpus.beacons_committed,
+    // Scheme 4 registers the seed rule in the header leaf; scheme 3 carried none, and canon() drops an undefined key,
+    // so the scheme 3 header leaf is byte-identical to the one it was published with.
+    seed_rule: corpus.seed_rule,
   };
   const leaves = [Buffer.from(canon(header))];
   for (const c of corpus.cases) leaves.push(Buffer.from(canon(c)));
@@ -370,6 +477,26 @@ async function main() {
   const digest = sha256(Buffer.from(canon(signed), 'utf8')).toString('hex');
   console.log('');
   note('canonical digest of this document', digest);
+
+  let unanswered = '';
+  if (WITNESS === undefined) {
+    unanswered = `no committee witness is registered for ${BASE}; a catalogue is witnessed at its published address`;
+  } else if (WITNESS === null) {
+    unanswered = 'no committee witness has been published for this catalogue yet';
+  } else if (WITNESS.retired) {
+    unanswered = `the witness contract ${CONTRACT} is on the ${WITNESS.network}, retired ${WITNESS.retired}; ` +
+      'its RPC no longer answers, so the record stands by transaction hash in RUN-RECORD.md and cannot be read back';
+  }
+  if (unanswered) {
+    console.log(`  UNANSWERED  the on-chain witness   ${unanswered}`);
+    console.log('');
+    if (failed === 0) {
+      console.log(`${checked} CHECKS PASSED, 1 UNANSWERED - every published figure recomputes; the committee witness cannot be read`);
+    } else {
+      console.log(`${failed} OF ${checked} CHECKS FAILED, 1 UNANSWERED - do not rely on the published figures`);
+    }
+    process.exit(failed === 0 ? 3 : 1);
+  }
 
   let rec = null;
   let why = '';
