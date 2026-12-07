@@ -103,15 +103,19 @@ const server = createServer((req, res) => {
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const port = server.address().port;
 
+// The verifier is pointed at the local server with --base, its own option, rather than by rewriting its source: a
+// rewrite that stops matching after an edit to the verifier would run the harness against the published documents and
+// score every corruption as unrefused, or worse, as refused for the wrong reason (found 2026-12-03 when --base landed).
 const verifier = join(dir, 'v.mjs');
-writeFileSync(verifier, src.replace(/const BASE = '[^']+';/, `const BASE = 'http://127.0.0.1:${port}/pt';`));
+writeFileSync(verifier, src);
+const BASE_FLAG = ['--base', `http://127.0.0.1:${port}/pt`];
 
 // spawn, not execFileSync: the corrupted documents are served by an HTTP server
 // in THIS process, and a synchronous child blocks the event loop that would
 // answer it. The verifier then hangs on its first fetch, which is a deadlock
 // that looks exactly like a slow test.
 const run = () => new Promise((resolve) => {
-  const p = spawn(process.execPath, [verifier], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const p = spawn(process.execPath, [verifier, ...BASE_FLAG], { stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
   p.stdout.on('data', (d) => { out += d; });
   p.stderr.on('data', (d) => { out += d; });
@@ -120,11 +124,14 @@ const run = () => new Promise((resolve) => {
 });
 
 // The honest baseline cannot pass cleanly here, and that is the verifier being
-// right rather than the harness being wrong. The witness check requires the
-// committee to have read the same URL this verifier read; served from
-// localhost, the chain says raw.githubusercontent.com and the two do not match.
-// So the baseline requirement is exact: that one check fails and nothing else.
+// right rather than the harness being wrong. A catalogue is witnessed at its
+// published address, and a catalogue served from localhost has none, so the
+// verifier reports the witness check UNANSWERED and exits 3. The baseline
+// requirement is exact: no check fails, and the witness is the one unanswered.
+// ENDPOINT_CHECK stays excluded from refusals for a verifier that still reads a
+// chain whose record names the published URL rather than localhost.
 const ENDPOINT_CHECK = 'the committee read the URL this verifier read';
+const unansweredWitness = (out) => /^\s*UNANSWERED\s+the on-chain witness/m.test(out);
 const failures = (out) => out.split('\n').filter((l) => l.trim().startsWith('FAIL'))
   .map((l) => l.replace(/^\s*FAIL\s+/, '').split('   ')[0].trim());
 
@@ -151,8 +158,8 @@ console.log('Negative testing the verifier. Every corruption must be REFUSED.\n'
 load(null);
 const honest = await run();
 const hf = failures(honest.out);
-const baselineOk = hf.length === 1 && hf[0] === ENDPOINT_CHECK;
-console.log(`  ${baselineOk ? 'ok     ' : 'BROKEN '} the honest document fails only the localhost endpoint check`);
+const baselineOk = honest.code === 3 && unansweredWitness(honest.out) && hf.every((x) => x === ENDPOINT_CHECK);
+console.log(`  ${baselineOk ? 'ok     ' : 'BROKEN '} the honest document fails no check; only the witness is unanswered`);
 if (!baselineOk) { bad++; console.log(honest.out); }
 
 for (const [label, mutate] of checkpointCases) {

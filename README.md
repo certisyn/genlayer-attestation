@@ -320,8 +320,16 @@ exactly as published, and `pt/SUPERSEDED.json` states why it is superseded.
 No install, no dependencies, no permission from Certisyn:
 
 ```bash
-node pt/verify.mjs
+node pt/verify.mjs                     # catalogue v3, at pt/
+node pt/verify.mjs --base https://raw.githubusercontent.com/certisyn/genlayer-attestation/main/pt/v4
 ```
+
+Check 15 reads the committee's record from GenLayer. GenLayer retired the Asimov testnet on
+2026-10-20 and its RPC no longer answers, so the v3 record stands by transaction hash in
+RUN-RECORD.md and cannot be read back; v4 has no witness yet, because the current testnet has no
+public node RPC for reading one. In both cases the verifier prints `UNANSWERED` for check 15 with
+that cause and exits 3, and every other check recomputes. A live witness that does not answer is a
+failure.
 
 Fifteen things, from the sources that issued them:
 
